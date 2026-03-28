@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monte Carlo — Resiliencia de Carreras en Crisis · México</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:      #0d1117;
+      --surface: #161b22;
+      --panel:   #21262d;
+      --border:  #30363d;
+      --text:    #e6edf3;
+      --muted:   #7d8590;
+      --dim:     #484f58;
+      --green:   #3fb950;
+      --blue:    #58a6ff;
+      --radius:  8px;
+      --font:    'Space Grotesk', sans-serif;
+      --mono:    'IBM Plex Mono', monospace;
+    }
+    html, body { min-height: 100vh; background: var(--bg); color: var(--text); font-family: var(--font); }
+
+    /* ── Header ── */
+    header {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 18px 28px; display: flex; align-items: center;
+      justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: .95rem; font-weight: 700; }
+    .brand .tag {
+      font-family: var(--mono); font-size: 10px;
+      background: rgba(63,185,80,.1); border: 1px solid rgba(63,185,80,.25);
+      color: var(--green); padding: 2px 10px; border-radius: 20px;
+    }
+    .header-sub { font-size: .75rem; color: var(--muted); font-family: var(--mono); }
+
+    /* ── Layout ── */
+    main { max-width: 1200px; margin: 0 auto; padding: 22px 18px; }
+
+    /* ── Controls ── */
+    .controls {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 22px; margin-bottom: 18px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px; align-items: end;
+    }
+    .ctrl { display: flex; flex-direction: column; gap: 7px; }
+    .ctrl label { font-size: 10px; color: var(--muted); letter-spacing: .07em; text-transform: uppercase; font-family: var(--mono); }
+    .ctrl-row { display: flex; align-items: center; gap: 10px; }
+    .ctrl-row input[type=range] {
+      flex: 1; height: 4px; background: var(--panel); border-radius: 2px;
+      appearance: none; -webkit-appearance: none; outline: none; cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+      background: var(--blue); border: 2px solid var(--bg); cursor: pointer;
+    }
+    .ctrl-row .val {
+      font-family: var(--mono); font-size: 11px; font-weight: 500;
+      min-width: 50px; text-align: right; color: var(--text);
+    }
+    .btn-run {
+      padding: 10px 0; background: rgba(63,185,80,.08); border: 1px solid var(--green);
+      color: var(--green); font-family: var(--mono); font-size: 12px; font-weight: 600;
+      border-radius: var(--radius); cursor: pointer; letter-spacing: .08em;
+      transition: all .18s; width: 100%;
+    }
+    .btn-run:hover:not(:disabled) { background: rgba(63,185,80,.18); }
+    .btn-run:disabled { opacity: .4; cursor: not-allowed; }
+
+    /* ── Charts ── */
+    .charts-grid {
+      display: grid; grid-template-columns: 1fr 1.3fr; gap: 14px; margin-bottom: 16px;
+    }
+    @media (max-width: 780px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-panel {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px;
+    }
+    .chart-title {
+      font-size: 10px; color: var(--muted); font-family: var(--mono);
+      letter-spacing: .07em; text-transform: uppercase; margin-bottom: 14px;
+    }
+
+    /* ── Stats cards ── */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-top: 3px solid transparent; border-radius: var(--radius); padding: 14px 15px;
+    }
+    .stat-card.winner { background: rgba(63,185,80,.04); border-top-color: var(--green); }
+    .winner-badge {
+      display: inline-block; font-size: 9px; font-family: var(--mono); font-weight: 600;
+      background: rgba(63,185,80,.12); color: var(--green);
+      border: 1px solid rgba(63,185,80,.3); padding: 1px 7px; border-radius: 20px; margin-bottom: 5px;
+    }
+    .stat-name  { font-size: 11px; margin-bottom: 6px; font-weight: 500; }
+    .stat-score { font-size: 1.5rem; font-weight: 700; font-family: var(--mono); margin-bottom: 1px; }
+    .stat-sub   { font-size: 9px; color: var(--muted); letter-spacing: .05em; text-transform: uppercase; margin-bottom: 10px; }
+    .srow { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-family: var(--mono); margin-top: 3px; }
+    .srow span:last-child { color: var(--text); }
+
+    /* ── Footer ── */
+    footer {
+      margin-top: 22px; text-align: center; color: var(--dim);
+      font-size: 10px; font-family: var(--mono); line-height: 2;
+    }
+    footer a { color: var(--blue); text-decoration: none; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>📊 Monte Carlo — Resiliencia de Carreras en Crisis</h1>
+    <span class="tag">México · MXN · 2024</span>
+  </div>
+  <span class="header-sub">simulación estocástica · 5 años · datos reales INEGI / OCC Mundial</span>
+</header>
+
+<main>
+
+  <div class="controls">
+    <div class="ctrl">
+      <label>Severidad de la crisis</label>
+      <div class="ctrl-row">
+        <input type="range" id="sl-sev" min="1" max="3" step="0.1" value="2">
+        <span class="val" id="v-sev">2.0×</span>
+      </div>
+    </div>
+    <div class="ctrl">
+      <label>Frecuencia (crisis / 5 años)</label>
+      <div class="ctrl-row">
+        <input type="range" id="sl-freq" min="0.5" max="4" step="0.5" value="1.5">
+        <span class="val" id="v-freq">1.5</span>
+      </div>
+    </div>
+    <div class="ctrl">
+      <label>Duración media (meses)</label>
+      <div class="ctrl-row">
+        <input type="range" id="sl-dur" min="3" max="24" step="1" value="10">
+        <span class="val" id="v-dur">10 meses</span>
+      </div>
+    </div>
+    <div class="ctrl">
+      <label>Simulaciones (N)</label>
+      <div class="ctrl-row">
+        <input type="range" id="sl-n" min="500" max="5000" step="500" value="1000">
+        <span class="val" id="v-n">1 000</span>
+      </div>
+    </div>
+    <div class="ctrl">
+      <button class="btn-run" id="btn-run">▶ SIMULAR</button>
+    </div>
+  </div>
+
+  <div class="charts-grid">
+    <div class="chart-panel">
+      <div class="chart-title">ranking — ingreso acumulado mediano (5 años)</div>
+      <div style="position:relative;height:290px;"><canvas id="barChart"></canvas></div>
+    </div>
+    <div class="chart-panel">
+      <div class="chart-title">trayectoria de ingreso mensual mediano</div>
+      <div style="position:relative;height:290px;"><canvas id="lineChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="stats-grid" id="stats-grid"></div>
+
+  <footer>
+    Fuentes de datos: INEGI ENOE 2024 · IMSS · OCC Mundial · Observatorio Laboral SEP<br>
+    Modelo: shock estocástico de desempleo + Proceso de Poisson para crisis + ruido gaussiano (Box-Muller)<br>
+    Resilience Score = 55% ingreso normalizado + 45% estabilidad (1/CV) normalizada
+    &nbsp;|&nbsp; <a href="https://github.com/yourusername/montecarlo-carreras">GitHub</a>
+  </footer>
+
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+
+// ═══════════════════════════════════════════════════════════════
+//  DATOS DE CARRERAS
+//  Fuentes: INEGI ENOE, OCC Mundial, IMSS, Observatorio SEP 2024
+// ═══════════════════════════════════════════════════════════════
+const CAREERS = [
+  {
+    id: 'sw', label: 'Ing. Software', emoji: '💻',
+    // Salario base mensual neto (MXN) · σ = variabilidad entre puestos/empresas
+    base: 28000, sigma: 8000,
+    // Tasa de desempleo en condiciones normales vs en crisis
+    uNormal: 0.030, uCrisis: 0.080,
+    // Income Crisis Factor: multiplicador de ingresos SI mantienen empleo durante crisis
+    // < 1 = baja salarial/recorte · > 1 = mayor demanda
+    icf: 0.87,
+    // Crecimiento anual del salario (tendencia de mercado)
+    trend: 0.13 / 12,   // 13% anual (demanda tech sigue subiendo)
+    color: '#4f8ef7',
+    nota: 'Trabajo remoto + alta demanda global facilitan adaptación'
+  },
+  {
+    id: 'cs', label: 'Cs. Computación', emoji: '🖥️',
+    base: 25000, sigma: 7000,
+    uNormal: 0.030, uCrisis: 0.085,
+    icf: 0.87,
+    trend: 0.12 / 12,
+    color: '#a855f7',
+    nota: 'Perfil técnico alto; investigación y academia como refugio en crisis'
+  },
+  {
+    id: 'enf', label: 'Enfermería', emoji: '🏥',
+    base: 16000, sigma: 3000,
+    uNormal: 0.020,
+    uCrisis: 0.008,   // casi 0 desempleo en crisis (especialmente sanitarias)
+    icf: 1.30,        // crisis AUMENTA demanda → más horas, bonos, sobretiempo
+    trend: 0.07 / 12,
+    color: '#f43f5e',
+    nota: 'COVID-19 demostró: crisis sanitarias AUMENTAN su ingreso y demanda'
+  },
+  {
+    id: 'doc', label: 'Docencia', emoji: '🏫',
+    base: 14000, sigma: 2000,
+    uNormal: 0.020, uCrisis: 0.040,
+    icf: 0.92,
+    trend: 0.02 / 12,  // crecimiento casi nulo (plazas gubernamentales)
+    color: '#10b981',
+    nota: 'Plazas de gobierno = alta estabilidad, bajo crecimiento salarial'
+  },
+  {
+    id: 'dis', label: 'Diseño Gráfico', emoji: '🎨',
+    base: 12000, sigma: 5500,
+    uNormal: 0.090, uCrisis: 0.280,
+    icf: 0.68,  // empresas recortan marketing primero
+    trend: 0.04 / 12,
+    color: '#f97316',
+    nota: 'Primer gasto que recortan las empresas al ajustar presupuesto'
+  },
+  {
+    id: 'tur', label: 'Turismo', emoji: '✈️',
+    base: 11000, sigma: 4000,
+    uNormal: 0.120,
+    uCrisis: 0.650,  // COVID: 65%+ desempleo en sector
+    icf: 0.20,       // los que mantienen empleo ganan muy poco
+    trend: 0.03 / 12,
+    color: '#eab308',
+    nota: 'COVID-19: sector más golpeado de México, recuperación >18 meses'
+  },
+  {
+    id: 'com', label: 'Comunicación', emoji: '📰',
+    base: 10000, sigma: 3500,
+    uNormal: 0.110, uCrisis: 0.320,
+    icf: 0.73,
+    trend: -0.02 / 12,  // mercado en declive estructural (disruption digital)
+    color: '#94a3b8',
+    nota: 'Doble presión: contracción del mercado impresa + crisis económica'
+  },
+];
+
+
+// ═══════════════════════════════════════════════════════════════
+//  MOTOR DE SIMULACIÓN
+// ═══════════════════════════════════════════════════════════════
+
+// Normal estándar (Box-Muller transform)
+function randn() {
+  const u = 1 - Math.random(), v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+// Percentil de array pre-ordenado
+function pct(sortedArr, p) {
+  return sortedArr[Math.min(
+    Math.floor(p / 100 * sortedArr.length),
+    sortedArr.length - 1
+  )];
+}
+
+function stdDev(arr) {
+  const mean = arr.reduce((s, v) => s + v, 0) / arr.length;
+  return Math.sqrt(arr.reduce((s, v) => s + (v - mean) ** 2, 0) / arr.length);
+}
+
+/**
+ * Simula N trayectorias de 60 meses para una carrera dada.
+ *
+ * Modelo de crisis:
+ *   - Las crisis ocurren como Proceso de Poisson (llegadas aleatorias)
+ *   - Durante crisis: aumenta tasa de desempleo, cambia factor de ingreso
+ *   - Severidad amplifica ambos efectos
+ *
+ * @returns {Object} Estadísticas: mediana, percentiles, tasa de supervivencia, CV
+ */
+function simCareer(career, { N, severity, crisisFreq, crisisDuration }) {
+  const MONTHS = 60;
+
+  // Parámetros efectivos escalados por severidad
+  //   severity=1 → parámetros base
+  //   severity=3 → triple impacto sobre la diferencia normal→crisis
+  const uCrisisEff = Math.min(0.97,
+    career.uNormal + (career.uCrisis - career.uNormal) * severity
+  );
+
+  // Para enfermería (icf > 1): en crisis más severa, MÁS demanda
+  // Para el resto (icf < 1): en crisis más severa, MÁS pérdida de ingreso
+  const icfEff = career.icf >= 1
+    ? Math.min(2.0, 1 + (career.icf - 1) * severity)
+    : Math.max(0.02, 1 - (1 - career.icf) * severity);
+
+  // Probabilidad mensual de que inicie una crisis (Poisson)
+  const pStart = crisisFreq / 60;
+
+  // Matrices de resultados
+  const monthlyMat  = Array.from({ length: MONTHS }, () => []);
+  const cumulatives = [];
+  let nUnempInCrisis = 0;
+
+  for (let sim = 0; sim < N; sim++) {
+    let cum = 0;
+    let inCrisis = 0;      // meses restantes de crisis actual
+    let hadUnemp = false;  // ¿tuvo desempleo durante crisis en esta trayectoria?
+
+    for (let t = 0; t < MONTHS; t++) {
+      // ¿Empieza una nueva crisis?
+      if (inCrisis === 0 && Math.random() < pStart) {
+        // Duración aleatoria alrededor de la media (distribución uniforme 40%-140%)
+        inCrisis = Math.max(1, Math.round(crisisDuration * (0.4 + 1.2 * Math.random())));
+      }
+      const crisis = inCrisis > 0;
+      if (inCrisis > 0) inCrisis--;
+
+      // Desempleo
+      const uProb  = crisis ? uCrisisEff : career.uNormal;
+      const employed = Math.random() > uProb;
+      if (crisis && !employed) hadUnemp = true;
+
+      // Ingreso mensual
+      let income = 0;
+      if (employed) {
+        const baseTrend = career.base * Math.pow(1 + career.trend, t);  // tendencia compuesta
+        const noise     = randn() * career.sigma * 0.35;                 // ruido gaussiano
+        const cf        = crisis ? icfEff : 1.0;
+        income = Math.max(0, (baseTrend + noise) * cf);
+      }
+
+      monthlyMat[t].push(income);
+      cum += income;
+    }
+
+    cumulatives.push(cum);
+    if (hadUnemp) nUnempInCrisis++;
+  }
+
+  // Ordenar para percentiles
+  cumulatives.sort((a, b) => a - b);
+  for (let t = 0; t < MONTHS; t++) monthlyMat[t].sort((a, b) => a - b);
+
+  const mean = cumulatives.reduce((s, v) => s + v, 0) / N;
+  const sd   = stdDev(cumulatives);
+
+  return {
+    career,
+    median:  monthlyMat.map(m => pct(m, 50)),
+    p10:     monthlyMat.map(m => pct(m, 10)),
+    p90:     monthlyMat.map(m => pct(m, 90)),
+    medCum:  pct(cumulatives, 50),
+    p10Cum:  pct(cumulatives, 10),
+    p90Cum:  pct(cumulatives, 90),
+    cv:      sd / mean,   // coeficiente de variación (menor = más estable)
+    survivalRate: 1 - nUnempInCrisis / N,
+  };
+}
+
+/**
+ * Corre la simulación para todas las carreras y calcula el Resilience Score.
+ *
+ * Resilience Score = 55% × ingreso_normalizado + 45% × estabilidad_normalizada
+ *   - ingreso_normalizado: qué tan cerca está del ingreso máximo posible
+ *   - estabilidad_normalizada: qué tan baja es su volatilidad vs. las demás
+ */
+function runAll(params) {
+  const raw = CAREERS.map(c => simCareer(c, params));
+
+  const medians = raw.map(r => r.medCum);
+  const cvs     = raw.map(r => r.cv);
+  const maxMed  = Math.max(...medians), minMed = Math.min(...medians);
+  const maxCV   = Math.max(...cvs),    minCV  = Math.min(...cvs);
+
+  return raw.map(r => {
+    const incomeScore    = (r.medCum - minMed) / (maxMed - minMed || 1);
+    const stabilityScore = maxCV === minCV ? 1 : (maxCV - r.cv) / (maxCV - minCV);
+    const resilienceScore = Math.round((0.55 * incomeScore + 0.45 * stabilityScore) * 100);
+    return { ...r, resilienceScore };
+  });
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  CHARTS
+// ═══════════════════════════════════════════════════════════════
+
+let barChart = null, lineChart = null;
+
+const MONTH_LABELS = Array.from({ length: 60 }, (_, i) => {
+  const m = i + 1;
+  if (m === 1)        return 'Inicio';
+  if (m % 12 === 0)   return `Año ${m / 12}`;
+  return '';
+});
+
+function fmtMXN(v) {
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+  return `$${Math.round(v / 1000)}k`;
+}
+
+function initCharts() {
+  Chart.defaults.color = '#7d8590';
+  Chart.defaults.borderColor = 'rgba(255,255,255,0.05)';
+
+  const barCtx  = document.getElementById('barChart').getContext('2d');
+  const lineCtx = document.getElementById('lineChart').getContext('2d');
+
+  barChart = new Chart(barCtx, {
+    type: 'bar',
+    data: { labels: [], datasets: [{ data: [], borderRadius: 4, borderWidth: 1 }] },
+    options: {
+      indexAxis: 'y',
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ` Ingreso 5 años: ${fmtMXN(ctx.raw)}` } }
+      },
+      scales: {
+        x: {
+          ticks: { callback: v => fmtMXN(v), font: { size: 10 }, color: '#7d8590' },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        },
+        y: { ticks: { font: { size: 11 }, color: '#e6edf3' }, grid: { display: false } }
+      }
+    }
+  });
+
+  lineChart = new Chart(lineCtx, {
+    type: 'line',
+    data: { labels: MONTH_LABELS, datasets: [] },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          display: true, position: 'bottom',
+          labels: { font: { size: 10 }, color: '#7d8590', boxWidth: 10, padding: 8 }
+        },
+        tooltip: {
+          callbacks: {
+            label: ctx => ` ${ctx.dataset.label}: $${Math.round(ctx.raw).toLocaleString('es-MX')}`
+          }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { font: { size: 10 }, color: '#7d8590', maxRotation: 0 },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        },
+        y: {
+          ticks: { callback: v => `$${(v / 1000).toFixed(0)}k`, font: { size: 10 }, color: '#7d8590' },
+          grid: { color: 'rgba(255,255,255,0.04)' }
+        }
+      }
+    }
+  });
+}
+
+function updateCharts(results) {
+  // Bar: ordenado por ingreso acumulado mediano
+  const sorted = [...results].sort((a, b) => b.medCum - a.medCum);
+  barChart.data.labels = sorted.map(r => `${r.career.emoji} ${r.career.label}`);
+  barChart.data.datasets[0].data            = sorted.map(r => r.medCum);
+  barChart.data.datasets[0].backgroundColor = sorted.map(r => r.career.color + 'bb');
+  barChart.data.datasets[0].borderColor     = sorted.map(r => r.career.color);
+  barChart.update();
+
+  // Line: trayectorias medianas por carrera
+  lineChart.data.datasets = results.map(r => ({
+    label:           r.career.label,
+    data:            r.median,
+    borderColor:     r.career.color,
+    backgroundColor: 'transparent',
+    borderWidth:     2,
+    pointRadius:     0,
+    tension:         0.4,
+  }));
+  lineChart.update();
+}
+
+function renderStats(results) {
+  const maxScore = Math.max(...results.map(r => r.resilienceScore));
+  const sorted   = [...results].sort((a, b) => b.resilienceScore - a.resilienceScore);
+
+  document.getElementById('stats-grid').innerHTML = sorted.map(r => `
+    <div class="stat-card ${r.resilienceScore === maxScore ? 'winner' : ''}">
+      ${r.resilienceScore === maxScore ? '<div class="winner-badge">★ MÁS RESILIENTE</div>' : ''}
+      <div class="stat-name" style="color:${r.career.color}">${r.career.emoji} ${r.career.label}</div>
+      <div class="stat-score" style="color:${r.career.color}">${r.resilienceScore}</div>
+      <div class="stat-sub">Resilience Score</div>
+      <div class="srow"><span>Ingreso mediano 5a</span><span>${fmtMXN(r.medCum)}</span></div>
+      <div class="srow"><span>P10 – P90</span><span>${fmtMXN(r.p10Cum)}–${fmtMXN(r.p90Cum)}</span></div>
+      <div class="srow"><span>Sin desempleo en crisis</span><span>${(r.survivalRate * 100).toFixed(0)}%</span></div>
+      <div class="srow"><span>Volatilidad (CV)</span><span>${(r.cv * 100).toFixed(1)}%</span></div>
+    </div>
+  `).join('');
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+//  CONTROLES
+// ═══════════════════════════════════════════════════════════════
+
+[
+  ['sl-sev',  'v-sev',  v => `${parseFloat(v).toFixed(1)}×`],
+  ['sl-freq', 'v-freq', v => parseFloat(v).toFixed(1)],
+  ['sl-dur',  'v-dur',  v => `${v} meses`],
+  ['sl-n',    'v-n',    v => parseInt(v).toLocaleString('es-MX')],
+].forEach(([sid, vid, fmt]) => {
+  document.getElementById(sid).addEventListener('input', function () {
+    document.getElementById(vid).textContent = fmt(this.value);
+  });
+});
+
+function getParams() {
+  return {
+    N:              parseInt(document.getElementById('sl-n').value),
+    severity:       parseFloat(document.getElementById('sl-sev').value),
+    crisisFreq:     parseFloat(document.getElementById('sl-freq').value),
+    crisisDuration: parseInt(document.getElementById('sl-dur').value),
+  };
+}
+
+async function run() {
+  const btn = document.getElementById('btn-run');
+  btn.disabled = true;
+  btn.textContent = '⠋ Simulando...';
+  await new Promise(r => setTimeout(r, 15));  // render UI antes de bloquear
+
+  const results = runAll(getParams());
+  updateCharts(results);
+  renderStats(results);
+
+  btn.disabled = false;
+  btn.textContent = '▶ SIMULAR';
+}
+
+document.getElementById('btn-run').addEventListener('click', run);
+
+// Arranque
+initCharts();
+run();
+</script>
+</body>
+</html>
